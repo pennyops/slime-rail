@@ -125,7 +125,7 @@ def build(city, EXTRA, SPACING):
     return ok, float(L[alive].sum()), {"nodes": X.tolist(), "links": E[alive].tolist(), "peaks": list(range(k))}
 
 
-CONFIGS = [(e, s) for e in (70, 90, 110, 130, 150) for s in (1.5, 1.7, 1.9, 2.1)]
+CONFIGS = [(e, s) for e in (50, 70, 90, 110, 130, 150) for s in (1.3, 1.5, 1.7, 1.9, 2.1, 2.3)]
 
 
 def main(cin, cout):
