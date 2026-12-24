@@ -9,6 +9,8 @@ from scipy.sparse.csgraph import dijkstra
 
 COVER, DETOUR = 0.78, 1.35
 ORDER = 0
+import os
+TOP, NIMP = int(os.environ.get('TOP', 3)), int(os.environ.get('NIMP', 60))
 
 
 def nodes(people, peaks, EXTRA, SPACING):
@@ -21,7 +23,7 @@ def nodes(people, peaks, EXTRA, SPACING):
     return F
 
 
-def build(city, EXTRA, SPACING):
+def build(city, EXTRA, SPACING, IMPROVE=0):
     people, peaks = city["people"], city["peaks"]
     P = np.array(people, float); pop = P[:, 2]; tot = pop.sum()
     X = nodes(people, peaks, EXTRA, SPACING); n = len(X); k = len(peaks)
@@ -53,7 +55,7 @@ def build(city, EXTRA, SPACING):
 
     def robust(mask):
         G = nx.Graph(); G.add_edges_from(map(tuple, E[mask]))
-        if any(q not in G for q in range(k)):
+        if any(q not in G for q in range(k)) or not nx.is_connected(G):
             return False
         G.remove_edges_from(list(nx.bridges(G)))
         comp = nx.node_connected_component(G, 0)
@@ -77,6 +79,39 @@ def build(city, EXTRA, SPACING):
                 alive[e] = True
                 continue
             cnt[c] -= 1; covered -= loss
+    def prune_pass(skip):
+        nonlocal covered
+        for e in np.argsort(-L, kind="stable"):
+            if not alive[e] or e == skip:
+                continue
+            c = cells[e]
+            loss = pop[c[cnt[c] == 1]].sum()
+            if (covered - loss) / tot < COVER:
+                continue
+            alive[e] = False
+            if detour(alive) > DETOUR or not robust(alive):
+                alive[e] = True
+                continue
+            cnt[c] -= 1; covered -= loss
+
+    if IMPROVE:
+        for sweep in range(2):
+            dead = np.where(~alive)[0]
+            gain = np.array([pop[cells[e][cnt[cells[e]] == 0]].sum() for e in dead])
+            cand = dead[np.lexsort((L[dead], -gain / L[dead]))][:IMPROVE]
+            imp = False
+            for e in cand:
+                if alive[e]:
+                    continue
+                sa, sc, scov, slen = alive.copy(), cnt.copy(), covered, L[alive].sum()
+                alive[e] = True; cnt[cells[e]] += 1; covered = pop[cnt > 0].sum()
+                prune_pass(e)
+                if L[alive].sum() < slen - 1e-6 and detour(alive) <= DETOUR and robust(alive):
+                    imp = True
+                else:
+                    alive[:], cnt[:], covered = sa, sc, scov
+            if not imp:
+                break
     # prune dangling non-peak spurs that are not needed for coverage
     changed = True
     while changed:
@@ -130,7 +165,15 @@ CONFIGS = [(e, s) for e in (50, 70, 90, 110, 130, 150) for s in (1.3, 1.5, 1.7, 
 
 def main(cin, cout):
     city = json.load(open(cin))
+    global COVER
+    p = np.sort(np.array(city["people"], float)[:, 2])[::-1]
+    COVER = max(0.78, min(0.95, float(p[:500].sum() / p.sum()) - 0.04))  # very concentrated cities (HK-like) have dense real rail
     res = [build(city, e, s) for e, s in CONFIGS]
+    top = sorted([i for i in range(len(res)) if res[i][0]], key=lambda i: res[i][1])[:TOP]
+    for i in top:
+        r = build(city, *CONFIGS[i], IMPROVE=NIMP)
+        if r[0] and r[1] < res[i][1]:
+            res[i] = r
     good = [r for r in res if r[0]] or res
     json.dump(min(good, key=lambda r: r[1])[2], open(cout, "w"))
 
