@@ -7,10 +7,11 @@ from scipy.spatial import Delaunay, cKDTree
 from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import dijkstra
 
-COVER, DETOUR, EXTRA, SPACING = 0.78, 1.35, 120, 1.6
+COVER, DETOUR = 0.78, 1.35
+ORDER = 0
 
 
-def nodes(people, peaks):
+def nodes(people, peaks, EXTRA, SPACING):
     X, F = np.array(people, float), np.array(peaks, float)
     for x in X[np.argsort(-X[:, 2], kind="stable")]:
         if len(F) >= len(peaks) + EXTRA:
@@ -20,11 +21,10 @@ def nodes(people, peaks):
     return F
 
 
-def main(cin, cout):
-    city = json.load(open(cin))
+def build(city, EXTRA, SPACING):
     people, peaks = city["people"], city["peaks"]
     P = np.array(people, float); pop = P[:, 2]; tot = pop.sum()
-    X = nodes(people, peaks); n = len(X); k = len(peaks)
+    X = nodes(people, peaks, EXTRA, SPACING); n = len(X); k = len(peaks)
     E = sorted({(min(a, b), max(a, b)) for t in Delaunay(X).simplices for a, b in ((t[0], t[1]), (t[1], t[2]), (t[0], t[2]))})
     E = np.array(E); L = np.hypot(*(X[E[:, 0]] - X[E[:, 1]]).T)
     pass
@@ -62,8 +62,9 @@ def main(cin, cout):
     covered = pop[cnt > 0].sum()
     if covered / tot < COVER:
         pass  # mesh can't reach target; keep all
-    order = np.argsort(-L, kind="stable")
-    for rnd in range(2):
+    for rnd in range(4):
+        uniq = np.array([pop[c[cnt[c] == 1]].sum() for c in cells])
+        order = np.lexsort((-L, uniq / L)) if ORDER else np.argsort(-L, kind="stable")
         for e in order:
             if not alive[e]:
                 continue
@@ -88,7 +89,50 @@ def main(cin, cout):
                 if (covered - loss) / tot >= COVER:
                     alive[e] = False; cnt[c] -= 1; covered -= loss; changed = True
                     deg = np.bincount(E[alive].ravel(), minlength=n)
-    json.dump({"nodes": X.tolist(), "links": E[alive].tolist(), "peaks": list(range(k))}, open(cout, "w"))
+    # straighten: a filler node with 2 links becomes 1 straight link, when the limits still hold
+    for rnd in range(3):
+        did = False
+        for x in range(k, n):
+            inc = np.where(alive & ((E[:, 0] == x) | (E[:, 1] == x)))[0]
+            if len(inc) != 2:
+                continue
+            a = [int(v) for v in E[inc[0]] if v != x][0]; b = [int(v) for v in E[inc[1]] if v != x][0]
+            if a == b:
+                continue
+            l = math.dist(X[a], X[b]); s = max(2, int(l / 0.25) + 1)
+            pts = X[a] + (X[b] - X[a]) * np.linspace(0, 1, s)[:, None]
+            hit = set()
+            for lst in tree.query_ball_point(pts, 0.98):
+                hit.update(lst)
+            nc = np.fromiter(hit, int, len(hit))
+            c2 = cnt.copy()
+            for e in inc:
+                c2[cells[e]] -= 1
+            c2[nc] += 1
+            cov2 = pop[c2 > 0].sum()
+            if cov2 / tot < COVER:
+                continue
+            E2 = np.vstack([E, [min(a, b), max(a, b)]]); L2 = np.r_[L, l]; al2 = np.r_[alive, True]; al2[inc] = False
+            E0, L0 = E, L
+            E, L = E2, L2
+            if detour(al2) > DETOUR or not robust(al2):
+                E, L = E0, L0
+                continue
+            alive = al2; cells.append(nc); cnt = c2; covered = cov2; did = True
+        if not did:
+            break
+    ok = covered / tot >= COVER and detour(alive) <= DETOUR and robust(alive)
+    return ok, float(L[alive].sum()), {"nodes": X.tolist(), "links": E[alive].tolist(), "peaks": list(range(k))}
+
+
+CONFIGS = [(120, 1.6), (80, 2.0), (100, 1.8), (140, 1.4), (90, 1.9), (110, 1.7)]
+
+
+def main(cin, cout):
+    city = json.load(open(cin))
+    res = [build(city, e, s) for e, s in CONFIGS]
+    good = [r for r in res if r[0]] or res
+    json.dump(min(good, key=lambda r: r[1])[2], open(cout, "w"))
 
 
 if __name__ == "__main__":
