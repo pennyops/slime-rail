@@ -10,7 +10,8 @@ from scipy.sparse.csgraph import dijkstra
 COVER, DETOUR = 0.78, 1.35
 ORDER = 0
 import os
-TOP, NIMP = int(os.environ.get('TOP', 3)), int(os.environ.get('NIMP', 60))
+TOP, NIMP = int(os.environ.get('TOP', 6)), int(os.environ.get('NIMP', 150))
+SWEEPS = int(os.environ.get('SWEEPS', 2))
 
 
 def nodes(people, peaks, EXTRA, SPACING):
@@ -95,7 +96,7 @@ def build(city, EXTRA, SPACING, IMPROVE=0):
             cnt[c] -= 1; covered -= loss
 
     if IMPROVE:
-        for sweep in range(2):
+        for sweep in range(SWEEPS):
             dead = np.where(~alive)[0]
             gain = np.array([pop[cells[e][cnt[cells[e]] == 0]].sum() for e in dead])
             cand = dead[np.lexsort((L[dead], -gain / L[dead]))][:IMPROVE]
