@@ -168,7 +168,8 @@ def main(cin, cout):
     city = json.load(open(cin))
     global COVER
     p = np.sort(np.array(city["people"], float)[:, 2])[::-1]
-    COVER = max(float(os.environ.get('CMIN', 0.76)), min(0.95, float(p[:500].sum() / p.sum()) - 0.04))  # very concentrated cities (HK-like) have dense real rail
+    COVER = max(float(os.environ.get('CMIN', 0.78)), min(0.95, float(p[:500].sum() / p.sum()) - 0.04))  # very concentrated cities (HK-like) have dense real rail
+    if float(p[:1000].sum() / p.sum()) < 0.57: COVER = max(COVER, 0.82)  # spread-out megacity (London-like): dense suburban rail
     res = [build(city, e, s) for e, s in CONFIGS]
     top = sorted([i for i in range(len(res)) if res[i][0]], key=lambda i: res[i][1])[:TOP]
     for i in top:
